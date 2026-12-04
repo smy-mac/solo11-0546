@@ -1,0 +1,985 @@
+[
+  [
+    {
+      "command": "step",
+      "event": {
+        "type": "create",
+        "scene_id": "joint-normal",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          },
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          },
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-normal",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 4,
+          "p": "1/2",
+          "e": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "step",
+      "event": {
+        "type": "create",
+        "scene_id": "joint-limit",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 3,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -1,
+            "jmax": 1
+          },
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          },
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-limit",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 4,
+          "p": "1/2",
+          "e": 0
+        }
+      }
+    },
+    {
+      "command": "configure",
+      "event": {
+        "type": "configure",
+        "scene_id": "joint-limit",
+        "event_id": "config-1",
+        "expected_revision": 1,
+        "tick": 1,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          },
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          },
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-limit",
+        "event_id": "tick-1",
+        "expected_revision": 2,
+        "tick": 1,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 0
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-limit",
+        "event_id": "tick-2",
+        "expected_revision": 3,
+        "tick": 2,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 4,
+          "p": "1/2",
+          "e": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "step",
+      "event": {
+        "type": "create",
+        "scene_id": "joint-detune",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 3,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          },
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          },
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-detune",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 2,
+          "p": "3/4",
+          "e": 0
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-detune",
+        "event_id": "tick-1",
+        "expected_revision": 1,
+        "tick": 1,
+        "inputs": {
+          "F": 2,
+          "delta": 1,
+          "Q": 0,
+          "s": "1/2",
+          "I": 0
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-detune",
+        "event_id": "tick-2",
+        "expected_revision": 2,
+        "tick": 2,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 2,
+          "p": "1/2",
+          "e": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "step",
+      "event": {
+        "type": "create",
+        "scene_id": "joint-interrupt",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 3,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          },
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          },
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-interrupt",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 2,
+          "s": 0,
+          "I": 4,
+          "p": "1/2",
+          "e": 0
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-interrupt",
+        "event_id": "tick-1",
+        "expected_revision": 1,
+        "tick": 1,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": "1/2",
+          "I": 0
+        }
+      }
+    },
+    {
+      "command": "step",
+      "event": {
+        "type": "tick",
+        "scene_id": "joint-interrupt",
+        "event_id": "tick-2",
+        "expected_revision": 2,
+        "tick": 2,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "Q": 0,
+          "s": 1,
+          "I": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "orbit",
+      "event": {
+        "type": "create",
+        "scene_id": "orbit-clear",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          }
+        }
+      }
+    },
+    {
+      "command": "orbit",
+      "event": {
+        "type": "tick",
+        "scene_id": "orbit-clear",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {}
+      }
+    }
+  ],
+  [
+    {
+      "command": "orbit",
+      "event": {
+        "type": "create",
+        "scene_id": "orbit-limit",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    "1/2",
+                    0
+                  ],
+                  [
+                    0,
+                    "1/2"
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -1,
+            "jmax": 1
+          }
+        }
+      }
+    },
+    {
+      "command": "orbit",
+      "event": {
+        "type": "tick",
+        "scene_id": "orbit-limit",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {}
+      }
+    }
+  ],
+  [
+    {
+      "command": "orbit",
+      "event": {
+        "type": "create",
+        "scene_id": "orbit-singular",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "orbit": {
+            "segments": [
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "A": [
+                  [
+                    1,
+                    0
+                  ],
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "b": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "h": [
+              1,
+              1,
+              1
+            ],
+            "g": 1,
+            "jmin": -2,
+            "jmax": 2
+          }
+        }
+      }
+    },
+    {
+      "command": "orbit",
+      "event": {
+        "type": "tick",
+        "scene_id": "orbit-singular",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {}
+      }
+    }
+  ],
+  [
+    {
+      "command": "rf",
+      "event": {
+        "type": "create",
+        "scene_id": "rf-capture",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          }
+        }
+      }
+    },
+    {
+      "command": "rf",
+      "event": {
+        "type": "tick",
+        "scene_id": "rf-capture",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "I": 2,
+          "p": "3/4",
+          "e": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "rf",
+      "event": {
+        "type": "create",
+        "scene_id": "rf-detune",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 2,
+        "P0": 0,
+        "config": {
+          "rf": {
+            "g_rf": "1/2",
+            "L": "1/2",
+            "D": 1,
+            "B": "1/8"
+          }
+        }
+      }
+    },
+    {
+      "command": "rf",
+      "event": {
+        "type": "tick",
+        "scene_id": "rf-detune",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "F": 2,
+          "delta": 0,
+          "I": 2,
+          "p": "3/4",
+          "e": 0
+        }
+      }
+    },
+    {
+      "command": "rf",
+      "event": {
+        "type": "tick",
+        "scene_id": "rf-detune",
+        "event_id": "tick-1",
+        "expected_revision": 1,
+        "tick": 1,
+        "inputs": {
+          "F": 2,
+          "delta": 1,
+          "I": 0
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "create",
+        "scene_id": "vacuum-inject",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "tick",
+        "scene_id": "vacuum-inject",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "Q": 0,
+          "s": "1/2",
+          "I": 4,
+          "keep_ok": true,
+          "inject_ok": true
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "create",
+        "scene_id": "vacuum-pump",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 3,
+        "P0": 0,
+        "config": {
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "tick",
+        "scene_id": "vacuum-pump",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "Q": 2,
+          "s": 0,
+          "I": 4,
+          "keep_ok": true,
+          "inject_ok": true
+        }
+      }
+    },
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "tick",
+        "scene_id": "vacuum-pump",
+        "event_id": "tick-1",
+        "expected_revision": 1,
+        "tick": 1,
+        "inputs": {
+          "Q": 0,
+          "s": "1/2",
+          "I": 0,
+          "keep_ok": true,
+          "inject_ok": true
+        }
+      }
+    },
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "tick",
+        "scene_id": "vacuum-pump",
+        "event_id": "tick-2",
+        "expected_revision": 2,
+        "tick": 2,
+        "inputs": {
+          "Q": 0,
+          "s": 1,
+          "I": 0,
+          "keep_ok": true,
+          "inject_ok": true
+        }
+      }
+    }
+  ],
+  [
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "create",
+        "scene_id": "vacuum-reject",
+        "event_id": "create",
+        "expected_revision": null,
+        "ticks": 1,
+        "P0": 0,
+        "config": {
+          "vacuum": {
+            "c": "1/4",
+            "alpha": 1,
+            "beta": "1/2",
+            "Pmax": "1/2"
+          }
+        }
+      }
+    },
+    {
+      "command": "vacuum",
+      "event": {
+        "type": "tick",
+        "scene_id": "vacuum-reject",
+        "event_id": "tick-0",
+        "expected_revision": 0,
+        "tick": 0,
+        "inputs": {
+          "Q": 0,
+          "s": "1/2",
+          "I": 3,
+          "keep_ok": true,
+          "inject_ok": false
+        }
+      }
+    }
+  ]
+]
