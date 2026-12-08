@@ -1,19 +1,22 @@
 """SQLite event store, forward transactions and read-only replay verification."""
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 
-from .contract import (PARTS, Reject, configuration, dump, envelope, fractions, identifier, identity,
-                       load, rational, tick_inputs, wire)
+from . import cavity_handoff
+from .contract import (PARTS, Reject, configuration, drill_inputs, dump, envelope, fractions,
+                       handover_event, identifier, identity, load, rational, tick_inputs, wire)
 from .turn import advance, initial
 
-BOOKS = ('orbit', 'rf_energy', 'rf_capture', 'vacuum_gas', 'vacuum_beam')
+BOOKS = ('orbit', 'rf_energy', 'rf_capture', 'vacuum_gas', 'vacuum_beam', 'handoff')
 CONFIGS = ('orbit', 'rf', 'vacuum')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS scene (
  id TEXT PRIMARY KEY, mode TEXT NOT NULL, rules INTEGER NOT NULL, ticks INTEGER NOT NULL,
- revision INTEGER NOT NULL, next_tick INTEGER NOT NULL, status TEXT NOT NULL, state TEXT NOT NULL
+ revision INTEGER NOT NULL, next_tick INTEGER NOT NULL, status TEXT NOT NULL, state TEXT NOT NULL,
+ exercise TEXT
 );
 CREATE TABLE IF NOT EXISTS event (
  scene TEXT NOT NULL REFERENCES scene(id), id TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -25,6 +28,10 @@ CREATE TABLE IF NOT EXISTS config (
  PRIMARY KEY(scene,revision), FOREIGN KEY(scene,revision) REFERENCES event(scene,revision)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS config_boundary ON config(scene,tick) WHERE revision > 0;
+CREATE TABLE IF NOT EXISTS handover (
+ scene TEXT PRIMARY KEY, revision INTEGER NOT NULL, tick INTEGER NOT NULL, stage INTEGER NOT NULL,
+ sheet TEXT NOT NULL, FOREIGN KEY(scene) REFERENCES scene(id)
+);
 CREATE TABLE IF NOT EXISTS turn (
  scene TEXT NOT NULL, tick INTEGER NOT NULL, revision INTEGER NOT NULL, config_revision INTEGER NOT NULL,
  PRIMARY KEY(scene,tick), FOREIGN KEY(scene,revision) REFERENCES event(scene,revision),
@@ -92,7 +99,9 @@ def apply(path, command, event, *, before_commit=None):
                     normalized['config'] = configuration(mode, event['config'])
                 if kind == 'create':
                     normalized['P0'] = rational(event['P0'], lo=0)
-                if kind == 'tick':
+                if kind == 'handover':
+                    normalized['handover'] = handover_event(event['handover'])
+                if kind == 'tick' and not (scene and scene['exercise'] == 'cavity_handoff'):
                     normalized['inputs'] = tick_inputs(mode, event['inputs'])
             except Reject:
                 if prior:
@@ -114,6 +123,15 @@ def apply(path, command, event, *, before_commit=None):
             raise
 
 
+def _active_handover(db, scene_id):
+    row = one(db, 'SELECT * FROM handover WHERE scene=?', (scene_id,))
+    if row is None:
+        return None
+    handover = fractions(load(row['sheet']))
+    handover['stage'] = row['stage']
+    return handover
+
+
 def transact(db, scene, mode, command, kind, event, payload):
     scene_id = event['scene_id']
     tick = event.get('tick')
@@ -122,53 +140,185 @@ def transact(db, scene, mode, command, kind, event, payload):
     if kind == 'create':
         if scene:
             raise Reject('SCENE_EXISTS')
+        exercise = event.get('exercise')
+        if exercise is not None:
+            if mode != 'step':
+                raise Reject('INVALID_INPUT', 'cavity handover requires a step scene')
+            _require_drill_config(event['config'])
         revision = next_tick = config_revision = 0
         state = initial(event['P0'], event['config'])
-        db.execute('INSERT INTO scene VALUES (?,?,?,?,?,?,?,?)',
-                   (scene_id, mode, 1, event['ticks'], revision, next_tick, status, dump(state)))
+        if exercise is not None:
+            state['a'] = Fraction(0)
+        db.execute('INSERT INTO scene VALUES (?,?,?,?,?,?,?,?,?)',
+                   (scene_id, mode, cavity_handoff.DRILL_RULES if exercise else 1, event['ticks'],
+                    revision, next_tick, status, dump(state), exercise))
+        receipt = {'scene_id': scene_id, 'event_id': event['event_id'], 'mode': mode, 'type': kind,
+                   'rules_version': cavity_handoff.DRILL_RULES if exercise else 1, 'tick': 0,
+                   'revision': revision, 'config_revision': config_revision, 'next_tick': next_tick,
+                   'status': status, 'state': public_state(state, mode), 'books': books}
+        db.execute('INSERT INTO event VALUES (?,?,?,?,?,?,?,?)',
+                   (scene_id, event['event_id'], revision, kind, tick, command, payload, dump(receipt)))
+        db.execute('INSERT INTO config VALUES (?,?,?)', (scene_id, revision, 0))
+        for part, body in event['config'].items():
+            db.execute(f'INSERT INTO cfg_{part} VALUES (?,?,?)', (scene_id, revision, dump(body)))
+        return receipt
+
+    if not scene:
+        raise Reject('SCENE_NOT_FOUND')
+    if scene['mode'] != mode:
+        raise Reject('MODE_MISMATCH')
+    if scene['revision'] != event['expected_revision']:
+        raise Reject('REVISION_CONFLICT')
+    if scene['status'] != 'RUNNING':
+        raise Reject('SCENE_COMPLETE')
+    next_tick = scene['next_tick']
+    if tick != next_tick:
+        raise Reject('TICK_OUT_OF_ORDER')
+    revision = scene['revision'] + 1
+    state = fractions(load(scene['state']))
+    exercise = scene['exercise']
+    handover = _active_handover(db, scene_id)
+
+    if kind == 'configure':
+        if handover is not None and handover['stage'] < 3:
+            raise Reject('HANDOVER_ACTIVE', 'configuration change blocked during handover')
+        if one(db, 'SELECT 1 FROM config WHERE scene=? AND tick=? AND revision>0', (scene_id, tick)):
+            raise Reject('CONFIG_BOUNDARY_CONFLICT')
+        if exercise is not None:
+            _require_drill_config(event['config'])
+        config_revision = revision
+        config = None
+    elif kind == 'handover':
+        if exercise != 'cavity_handoff':
+            raise Reject('INVALID_INPUT', 'handover sheet requires a cavity handover scene')
+        if handover is not None and handover['stage'] < 3:
+            raise Reject('HANDOVER_ACTIVE')
+        config_revision = one(db, 'SELECT max(revision) AS rev FROM config WHERE scene=? AND tick<=?',
+                              (scene_id, tick))['rev']
+        config = fractions(row_config(db, scene_id, config_revision, mode))
+        receipt = _sign_handover(db, scene, event, config, state, revision, config_revision, payload)
+        return receipt
     else:
-        if not scene:
-            raise Reject('SCENE_NOT_FOUND')
-        if scene['mode'] != mode:
-            raise Reject('MODE_MISMATCH')
-        if scene['revision'] != event['expected_revision']:
-            raise Reject('REVISION_CONFLICT')
-        if scene['status'] != 'RUNNING':
-            raise Reject('SCENE_COMPLETE')
-        next_tick = scene['next_tick']
-        if tick != next_tick:
-            raise Reject('TICK_OUT_OF_ORDER')
-        revision = scene['revision'] + 1
-        state = fractions(load(scene['state']))
-        if kind == 'configure':
-            if one(db, 'SELECT 1 FROM config WHERE scene=? AND tick=? AND revision>0', (scene_id, tick)):
-                raise Reject('CONFIG_BOUNDARY_CONFLICT')
-            config_revision = revision
+        config_revision = one(db, 'SELECT max(revision) AS rev FROM config WHERE scene=? AND tick<=?',
+                              (scene_id, tick))['rev']
+        config = fractions(row_config(db, scene_id, config_revision, mode))
+        if exercise == 'cavity_handoff':
+            active = handover is not None and handover['stage'] < 3
+            inputs = drill_inputs(event['inputs'], active)
+            if not active:
+                state, books = cavity_handoff.ordinary_advance(config, inputs, state)
+                continuation = None
+            else:
+                try:
+                    state, books, continuation = cavity_handoff.handover_advance(
+                        config, inputs, state, handover)
+                except cavity_handoff._HandoverReject as error:
+                    raise Reject(error.code, str(error)) from None
         else:
-            config_revision = one(db, 'SELECT max(revision) AS rev FROM config WHERE scene=? AND tick<=?',
-                                  (scene_id, tick))['rev']
-            config = fractions(row_config(db, scene_id, config_revision, mode))
-            state, books = advance(config, event['inputs'], state)
-            next_tick += 1
-            if next_tick == scene['ticks']:
-                status = 'COMPLETE'
+            inputs = event['inputs']
+            state, books = advance(config, inputs, state)
+            continuation = None
+        next_tick += 1
+        if next_tick == scene['ticks']:
+            status = 'COMPLETE'
+
     receipt = {'scene_id': scene_id, 'event_id': event['event_id'], 'mode': mode, 'type': kind,
-               'rules_version': 1, 'tick': 0 if kind == 'create' else tick, 'revision': revision,
+               'rules_version': scene['rules'], 'tick': tick, 'revision': revision,
                'config_revision': config_revision, 'next_tick': next_tick, 'status': status,
                'state': public_state(state, mode), 'books': books}
     db.execute('INSERT INTO event VALUES (?,?,?,?,?,?,?,?)',
                (scene_id, event['event_id'], revision, kind, tick, command, payload, dump(receipt)))
-    if kind in ('create', 'configure'):
-        db.execute('INSERT INTO config VALUES (?,?,?)', (scene_id, revision, tick or 0))
+    if kind == 'configure':
+        db.execute('INSERT INTO config VALUES (?,?,?)', (scene_id, revision, tick))
         for part, body in event['config'].items():
             db.execute(f'INSERT INTO cfg_{part} VALUES (?,?,?)', (scene_id, revision, dump(body)))
     else:
         db.execute('INSERT INTO turn VALUES (?,?,?,?)', (scene_id, tick, revision, config_revision))
         for book, body in books.items():
             db.execute(f'INSERT INTO book_{book} VALUES (?,?,?)', (scene_id, tick, dump(body)))
+        if continuation is not None:
+            sheet = {key: value for key, value in continuation.items() if key != 'stage'}
+            db.execute('UPDATE handover SET stage=?, sheet=? WHERE scene=?',
+                       (continuation['stage'], dump(sheet), scene_id))
     db.execute('UPDATE scene SET revision=?, next_tick=?, status=?, state=? WHERE id=?',
                (revision, next_tick, status, dump(state), scene_id))
     return receipt
+
+
+def _require_drill_config(config):
+    rf_config = config['rf']
+    if rf_config['L'] != 0:
+        raise Reject('INVALID_INPUT', 'cavity handover drill requires L = 0')
+
+
+def _sign_handover(db, scene, event, config, state, revision, config_revision, payload):
+    """Certify a two-beat sheet against the current revision without advancing."""
+    scene_id = event['scene_id']
+    tick = event['tick']
+    sheet_input = event['handover']
+    if state['N'] <= 0 or state['point'] is None:
+        raise Reject('NO_STORED_BEAM', 'handover requires a stored cohort')
+    if state['gate'] != 'OPEN':
+        raise Reject('HOLD', 'handover requires an open gate')
+    rf_config = config['rf']
+    drive1 = (sheet_input['drive1']['intercept'], sheet_input['drive1']['slope'])
+    drive2 = (sheet_input['drive2']['intercept'], sheet_input['drive2']['slope'])
+    signed, evidence = cavity_handoff.sign_sheet(
+        state['a'], state['point'], drive1, drive2, rf_config['B'], sheet_input['min_width'])
+    if signed is None:
+        raise Reject('SHEET_UNSIGNABLE')
+    sheet = {'lo': signed['lo'], 'hi': signed['hi'], 'attached': signed['attached'],
+             'min_width': sheet_input['min_width'],
+             'u1_intercept': drive1[0], 'u1_slope': drive1[1],
+             'u2_intercept': drive2[0], 'u2_slope': drive2[1],
+             'a0': state['a'], 'point0': state['point'],
+             'certified_components': evidence['components'],
+             'certificate_cells': evidence['cells']}
+    receipt = {'scene_id': scene_id, 'event_id': event['event_id'], 'mode': scene['mode'],
+               'type': 'handover', 'rules_version': scene['rules'], 'tick': tick,
+               'revision': revision, 'config_revision': config_revision,
+               'next_tick': scene['next_tick'], 'status': scene['status'],
+               'state': public_state(state, scene['mode']),
+               'handover': {'signed_interval': {'lo': signed['lo'], 'hi': signed['hi']},
+                            'attached': signed['attached'],
+                            'min_width': sheet_input['min_width'],
+                            'components': evidence['components'],
+                            'certificate': [{'status': state_name, 'lo': lo, 'hi': hi}
+                                            for state_name, lo, hi in evidence['cells']],
+                            'selection_note': _selection_note(signed),
+                            'sample_evidence': _sample_evidence(
+                                rf_config, state, drive1, drive2, signed)}}
+    db.execute('INSERT INTO event VALUES (?,?,?,?,?,?,?,?)',
+               (scene_id, event['event_id'], revision, 'handover', tick, 'step',
+                payload, dump(receipt)))
+    db.execute('INSERT INTO handover VALUES (?,?,?,?,?)',
+               (scene_id, revision, tick, 1, dump(sheet)))
+    db.execute('UPDATE scene SET revision=? WHERE id=?', (revision, scene_id))
+    return receipt
+
+
+def _selection_note(signed):
+    if signed['attached'] == 'lambda_zero':
+        return ('signed the certified safe component attached to lambda=0: lowest first-beat '
+                'drive; readings outside this interval, including the separate component near '
+                'lambda=1, are not admitted')
+    if signed['attached'] == 'lambda_one':
+        return ('signed the certified safe component attached to lambda=1: first-beat return '
+                'amplitude sits near destructive interference; the low-drive component is not admitted')
+    return 'signed the certified safe component with the smallest lower endpoint'
+
+
+def _sample_evidence(rf_config, state, drive1, drive2, signed):
+    """Recompute both beats exactly at each signed endpoint, plus lambda=1/2 checks."""
+    samples = {}
+    for name, lam in (('lo', signed['lo']), ('hi', signed['hi'])):
+        u1 = drive1[0] + drive1[1] * lam
+        first = cavity_handoff.exact_beat(rf_config, state['a'], state['point'], u1)
+        u2 = drive2[0] + drive2[1] * lam
+        second = cavity_handoff.exact_beat(rf_config, first['a_next'],
+                                           first['capture']['exit'], u2)
+        samples[name] = {'lambda': lam, 'beat1': first, 'beat2': second}
+    return samples
 
 
 def public_state(state, mode):
@@ -273,6 +423,10 @@ def audit(path, scene_id):
                     compared[table] += expected is not None
                 if dump(receipt) != event['receipt']:
                     raise Divergence('event.receipt', tick)
+            actual_handover = one(original, 'SELECT * FROM handover WHERE scene=?', (scene_id,))
+            replayed_handover = one(copy, 'SELECT * FROM handover WHERE scene=?', (scene_id,))
+            if actual_handover != replayed_handover:
+                raise Divergence('handover', front['next_tick'])
             for table, count in compared.items():
                 rows = original.execute(f'SELECT * FROM {table} WHERE scene=?', (scene_id,))
                 if sum(1 for _ in rows) != count:

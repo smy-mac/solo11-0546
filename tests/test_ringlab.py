@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction as F
 from pathlib import Path
 
-from ringlab import demo, orbit, rf, store, vacuum
+from ringlab import cavity_handoff, demo, orbit, rf, store, vacuum
 from ringlab.contract import Reject, dump, load
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -285,3 +285,244 @@ class RingTest(unittest.TestCase):
         self.assertEqual((result['error'],result['entity'],result['tick']),('AUDIT_MISMATCH','book_rf_energy',0))
         self.db = self.db / 'not-a-database'
         self.assertEqual(self.cli('init',code=3)['error'],'STORAGE_FAILURE')
+
+
+DRILL_ORBIT = {'segments': [{'A': [[1, 0], [0, 1]], 'b': [2, 0]},
+                            {'A': [['1/2', 0], [0, '1/2']], 'b': [0, 0]}],
+               'h': [1, 1, 1], 'g': 1, 'jmin': -2, 'jmax': 2}
+DRILL_RF = {'g_rf': 1, 'L': 0, 'D': 1, 'B': '1/4'}
+DRILL_VACUUM = {'c': '1/4', 'alpha': 1, 'beta': '1/2', 'Pmax': '1/4'}
+DRILL_CONFIG = {'orbit': DRILL_ORBIT, 'rf': DRILL_RF, 'vacuum': DRILL_VACUUM}
+SHEET = {'min_width': '1/32',
+         'drive1': {'intercept': '21/32', 'slope': '25/32'},
+         'drive2': {'intercept': 0, 'slope': 1}}
+
+
+def drill_create(scene, ticks=6):
+    return dict(type='create', scene_id=scene, event_id='create', expected_revision=None,
+                ticks=ticks, P0=0, config=DRILL_CONFIG, exercise='cavity_handoff')
+
+
+def drill_tick(scene, event_id, revision, index, u, **extra):
+    inputs = {'u': u, **extra}
+    return dict(type='tick', scene_id=scene, event_id=event_id, expected_revision=revision,
+                tick=index, inputs=inputs)
+
+
+def sign_event(scene, event_id, revision, index, sheet=None):
+    return dict(type='handover', scene_id=scene, event_id=event_id, expected_revision=revision,
+                tick=index, handover=sheet or copy.deepcopy(SHEET))
+
+
+class CavityHandoffTest(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.db = Path(directory) / 'ring.sqlite'
+
+    def send(self, event, command='step'):
+        return store.apply(self.db, command, event)
+
+    def fail(self, code, event, command='step'):
+        with self.assertRaises(Reject) as ctx:
+            store.apply(self.db, command, event)
+        self.assertEqual(ctx.exception.code, code)
+
+    def cli_args(self, command, *args):
+        return [sys.executable or shutil.which('python3') or str(Path(sys.base_exec_prefix) / 'bin' / 'python3'),
+                '-B', '-m', 'ringlab', command, '--db', str(self.db), *args]
+
+    def cli(self, command, *args, code=0):
+        result = subprocess.run(self.cli_args(command, *args), cwd=ROOT,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+        return load(result.stdout)
+
+    def inject(self, scene='drill', revision=0, ticks=6):
+        self.send(drill_create(scene, ticks=ticks))
+        receipt = self.send(drill_tick(scene, 'inject', revision, 0, '5/4',
+                                       Q=0, s=0, I=4, p=0, e='-1/2'))
+        return receipt
+
+    def test_drill_creation_guards_and_zero_field(self):
+        receipt = self.send(drill_create('drill', ticks=4))
+        self.assertEqual(receipt['rules_version'], 2)
+        self.assertEqual((receipt['state']['a'], receipt['state']['N']), (0, 0))
+        # drill is only available to step scenes and only with L = 0
+        rf_create = dict(drill_create('rf-drill'), config={'rf': DRILL_RF})
+        self.fail('INVALID_INPUT', rf_create, 'rf')
+        nonzero_l = copy.deepcopy(DRILL_CONFIG)
+        nonzero_l['rf']['L'] = '1/2'
+        self.fail('INVALID_INPUT', dict(drill_create('l-drill'), config=nonzero_l))
+        # scenes created without the exercise keep ordinary rules and inputs
+        ordinary = dict(type='create', scene_id='plain', event_id='create',
+                        expected_revision=None, ticks=2, P0=0, config=DRILL_CONFIG)
+        self.assertEqual(self.send(ordinary)['rules_version'], 1)
+        self.assertNotIn('exercise', load(self._payload(ordinary)))
+
+    def _payload(self, event):
+        return dump({'command': 'step', 'mode': 'step', 'event': event})
+
+    def test_acceptance_injection_exact_balances(self):
+        receipt = self.inject()
+        state, books = receipt['state'], receipt['books']
+        self.assertEqual((state['a'], state['N'], state['point']),
+                         (1, 4, ['1/2', '-1/2']))
+        scatter = books['handoff']['scatter']
+        energy = scatter['energy']
+        self.assertTrue(energy['identity_ok'])
+        self.assertEqual(F(energy['a2']) + F(energy['u2']),
+                         F(energy['a_next2']) + F(energy['b2']))
+        self.assertEqual(scatter['cavity']['V'], 1)
+        self.assertEqual(books['handoff']['rf_capture']['injection']['J'], '1/4')
+        self.assertEqual(books['handoff']['rf_capture']['injection_reason'], 'ACCEPTED')
+
+    def test_sheet_signs_low_drive_component_with_evidence(self):
+        self.inject()
+        receipt = self.sign_()
+        handover = receipt['handover']
+        signed = handover['signed_interval']
+        self.assertEqual(signed['lo'], 0)
+        self.assertGreaterEqual(F(signed['hi']) - F(signed['lo']), F(1, 32))
+        self.assertLess(F(signed['hi']), F(1, 2))
+        self.assertEqual(handover['attached'], 'lambda_zero')
+        # two disconnected certified components; the high side also reaches 1
+        components = [(F(lo), F(hi)) for lo, hi in handover['components']]
+        self.assertEqual(len(components), 2)
+        self.assertEqual(components[1][1], 1)
+        # evidence recomputes both beats exactly at both signed endpoints
+        for endpoint in ('lo', 'hi'):
+            for beat in ('beat1', 'beat2'):
+                self.assertEqual(handover['sample_evidence'][endpoint][beat]['capture']['status'],
+                                 'CAPTURED')
+        # signing does not advance the clock; retry returns the identical receipt
+        self.assertEqual(receipt['next_tick'], 1)
+        self.assertEqual(self.sign_(expected_revision=1), receipt)
+        self.assertEqual(store.audit(self.db, 'drill')['status'], 'VERIFIED')
+
+    def sign_(self, expected_revision=1):
+        return self.send(sign_event('drill', 'sign', expected_revision, 1))
+
+    def test_signed_interval_excludes_failing_half_lambda(self):
+        from ringlab import cavity_handoff as ch
+        constraints, symbols = ch.constraint_polynomials(
+            F(1), (F(1, 2), F(-1, 2)),
+            (F(21, 32), F(25, 32)), (F(0), F(1)), F(1, 4))
+        self.assertEqual(symbols['j2'](F(1, 2)), F(105613, 409600))
+        self.assertGreater(symbols['j2'](F(1, 2)), F(1, 4))
+        # both canonical safe intervals are fully certified; 1/2 is in neither
+        for lo, hi in ((F(0), F(1, 32)), (F(31, 32), F(1))):
+            cells = ch.certify_cells(constraints, lo, hi)
+            self.assertTrue(all(status == 'S' for status, _, _ in cells))
+        runs = ch.safe_runs(ch.certify_cells(constraints, F(0), F(1)))
+        self.assertFalse(any(lo <= F(1, 2) <= hi for lo, hi in runs))
+        # returned-wave energies at the two canonical shifts
+        rf_config = {'g_rf': F(1), 'L': F(0), 'D': F(1), 'B': F(1, 4)}
+        r0 = cavity_handoff.exact_beat(rf_config,
+                                       F(1), (F(1, 2), F(-1, 2)), F(21, 32))
+        r1 = cavity_handoff.exact_beat(rf_config,
+                                       F(1), (F(1, 2), F(-1, 2)), F(23, 16))
+        self.assertEqual(r0['b'] ** 2, F(169, 1024))
+        self.assertEqual(r1['b'] ** 2, F(1, 256))
+
+    def test_ordinary_drill_loss_pressure_and_latched_gate(self):
+        self.inject('loss')
+        first = self.send(drill_tick('loss', 'b1', 1, 1, '67/64', Q=0, s=0, I=0))
+        self.assertEqual(first['books']['handoff']['rf_capture']['stored']['status'], 'CAPTURED')
+        second = self.send(drill_tick('loss', 'b2', 2, 2, '1/2', Q=0, s=0, I=0))
+        self.assertEqual((second['state']['N'], second['state']['P'], second['state']['gate']),
+                         (0, 2, 'HOLD'))
+        self.assertEqual(second['books']['vacuum_beam']['Dloss'], 4)
+
+    def test_handover_takeover_reject_and_consistent_recovery(self):
+        self.inject()
+        self.sign_()
+        first = self.send(drill_tick('drill', 'beat1', 2, 1, '21/32'))
+        self.assertEqual(first['state']['N'], 4)
+        self.assertEqual(first['books']['handoff']['lambda'], {'lo': 0, 'hi': 0})
+        before = store.report(self.db, 'drill')
+        # a beat-2 reading inside its own allowed range but sharing no lambda is refused
+        self.fail('LAMBDA_OUT_OF_SIGNED_INTERVAL',
+                  drill_tick('drill', 'foreign', 3, 2, '1/32'))
+        after = store.report(self.db, 'drill')
+        self.assertEqual((after['next_tick'], after['state']['a'], after['revision']),
+                         (before['next_tick'], before['state']['a'], before['revision']))
+        # the consistent reading completes the handover with beam and gate intact
+        done = self.send(drill_tick('drill', 'beat2', 3, 2, 0))
+        self.assertEqual((done['state']['N'], done['state']['gate']), (4, 'OPEN'))
+        # replaying a committed request returns the original receipt verbatim
+        self.assertEqual(self.send(drill_tick('drill', 'beat1', 2, 1, '21/32')), first)
+        self.assertEqual(self.send(drill_tick('drill', 'beat2', 3, 2, 0)), done)
+        self.assertEqual(store.audit(self.db, 'drill')['events'], 5)
+
+    def test_handover_blocks_ordinary_beat_and_configuration(self):
+        self.inject()
+        self.sign_()
+        self.fail('HANDOVER_ACTIVE', sign_event('drill', 'again', 2, 1))
+        configure = dict(type='configure', scene_id='drill', event_id='cfg',
+                         expected_revision=2, tick=1, config=DRILL_CONFIG)
+        self.fail('HANDOVER_ACTIVE', configure, 'configure')
+
+    def test_first_beat_foreign_reading_rejected_without_advancing(self):
+        self.inject()
+        self.sign_()
+        # u1(1) = 23/16 belongs to the other component; the signed interval never reaches it
+        front = store.report(self.db, 'drill')
+        self.fail('LAMBDA_OUT_OF_SIGNED_INTERVAL',
+                  drill_tick('drill', 'foreign-beat1', 2, 1, '23/16'))
+        after = store.report(self.db, 'drill')
+        self.assertEqual((after['next_tick'], after['revision'], after['state']['a']),
+                         (front['next_tick'], front['revision'], front['state']['a']))
+        # rejected request can be retried with a fresh id at the same frontier
+        accepted = self.send(drill_tick('drill', 'beat1', 2, 1, '21/32'))
+        self.assertEqual(accepted['state']['N'], 4)
+
+    def test_cli_drill_handover_reopen_and_reject(self):
+        database = str(self.db)
+        self.cli('step', '--input', dump(drill_create('cli', ticks=4)))
+        self.cli('step', '--input', dump(drill_tick('cli', 'inject', 0, 0, '5/4',
+                                                     Q=0, s=0, I=4, p=0, e='-1/2')))
+        signed = self.cli('step', '--input', dump(sign_event('cli', 'sign', 1, 1)))
+        self.assertEqual(signed['handover']['attached'], 'lambda_zero')
+        self.cli('step', '--input', dump(drill_tick('cli', 'beat1', 2, 1, '21/32')))
+        # reopening the database between beats must keep the bound trajectory
+        foreign = self.cli('step', '--input',
+                           dump(drill_tick('cli', 'foreign', 3, 2, '1/32')), code=2)
+        self.assertEqual(foreign['error'], 'LAMBDA_OUT_OF_SIGNED_INTERVAL')
+        done = self.cli('step', '--input', dump(drill_tick('cli', 'beat2', 3, 2, 0)))
+        self.assertEqual((done['state']['N'], done['state']['gate']), (4, 'OPEN'))
+        self.assertEqual(self.cli('audit', '--scene', 'cli')['status'], 'VERIFIED')
+
+    def test_unsignable_sheet_does_not_advance_scene(self):
+        self.inject('bad')
+        unsignable = {'min_width': '1/32',
+                      'drive1': {'intercept': -1, 'slope': 0},
+                      'drive2': {'intercept': 0, 'slope': 1}}
+        self.fail('SHEET_UNSIGNABLE', sign_event('bad', 'sign', 1, 1, unsignable))
+        report = store.report(self.db, 'bad')
+        self.assertEqual((report['next_tick'], report['revision']), (1, 1))
+
+    def test_constant_amplitude_relation_keeps_full_interval(self):
+        self.inject('constant', ticks=5)
+        sheet = {'min_width': '1/32',
+                 'drive1': {'intercept': '7/10', 'slope': 0},
+                 'drive2': {'intercept': 0, 'slope': 1}}
+        signed = self.send(sign_event('constant', 'sign', 1, 1, sheet))['handover']['signed_interval']
+        beat = self.send(drill_tick('constant', 'beat1', 2, 1, '7/10'))
+        self.assertEqual(beat['books']['handoff']['lambda'],
+                         {'lo': signed['lo'], 'hi': signed['hi']})
+        # after posting, a new event at the same tick is a revision conflict;
+        # the constant reading itself binds no single lambda (whole interval kept above)
+        self.fail('REVISION_CONFLICT',
+                  drill_tick('constant', 'foreign', 2, 1, '3/4'), 'step')
+        # an incompatible reading at the still-open next tick cannot share any lambda
+        # (u2 = lambda must lie in the retained interval; 9/8 is outside [0, 1])
+        self.fail('LAMBDA_OUT_OF_SIGNED_INTERVAL',
+                  drill_tick('constant', 'foreign2', 3, 2, '9/8'), 'step')
+
+    def test_negative_signed_field_has_no_bucket(self):
+        rf_config = {'g_rf': F(1), 'L': F(0), 'D': F(1), 'B': F(1, 4)}
+        evidence = cavity_handoff.exact_beat(rf_config, F(1), (F(1, 2), F(-1, 2)), F(-2))
+        self.assertEqual(evidence['a_next'], -1)
+        self.assertEqual(evidence['cavity']['status'], 'NO_BUCKET')
+        self.assertEqual(evidence['cavity']['reason'], 'NEGATIVE_SIGNED_FIELD')
+        self.assertTrue(evidence['energy']['identity_ok'])

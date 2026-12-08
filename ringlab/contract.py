@@ -69,6 +69,8 @@ def vector(value, length, item):
 
 PARTS = {'orbit': ('orbit',), 'rf': ('rf',), 'vacuum': ('vacuum',),
          'step': ('orbit', 'rf', 'vacuum')}
+EXERCISES = (None, 'cavity_handoff')
+AFFINE_KEYS = ('intercept', 'slope')
 
 
 def configuration(mode, value):
@@ -117,6 +119,38 @@ def tick_inputs(mode, value):
     return result
 
 
+def affine_relation(value):
+    shape(value, ' '.join(AFFINE_KEYS))
+    return {key: rational(value[key]) for key in AFFINE_KEYS}
+
+
+def drill_inputs(value, handover):
+    """Validate one cavity-handover drill beat reading.
+
+    Bound take-over beats carry only the signed measured drive ``u``; ordinary
+    drill report beats may also inject beam and carry the vacuum shares.
+    """
+    require(type(value) is dict, 'expected tick inputs object')
+    if handover:
+        shape(value, 'u')
+        return {'u': rational(value['u'])}
+    keys = 'u Q s I'
+    has_coordinates = rational(value.get('I'), lo=0) > 0
+    shape(value, keys + (' p e' if has_coordinates else ''))
+    result = {}
+    for key, item in value.items():
+        result[key] = rational(item, lo=-2 if key == 'p' else 0 if key in ('I', 'Q', 's') else None,
+                               hi={'p': 2, 's': 1}.get(key))
+    return result
+
+
+def handover_event(value):
+    shape(value, 'min_width drive1 drive2')
+    return {'min_width': rational(value['min_width'], lo=0),
+            'drive1': affine_relation(value['drive1']),
+            'drive2': affine_relation(value['drive2'])}
+
+
 def identifier(value, field):
     require(type(value) is str and re.fullmatch(r'[A-Za-z0-9_-]{1,64}', value), f'invalid {field}')
     return value
@@ -134,7 +168,11 @@ def envelope(command, event):
         require(kind == 'configure', 'expected configure event')
         shape(event, common + ' tick config')
     elif kind == 'create':
-        shape(event, common + ' ticks P0 config')
+        optional = ' exercise' if event.get('exercise') is not None else ''
+        shape(event, common + ' ticks P0 config' + optional)
+        require(event.get('exercise') in EXERCISES, 'unknown exercise')
+    elif kind == 'handover':
+        shape(event, common + ' tick handover')
     else:
         require(kind == 'tick', 'expected create or tick event')
         shape(event, common + ' tick inputs')
